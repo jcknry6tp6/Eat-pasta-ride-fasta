@@ -38,7 +38,7 @@ struct PlannerView: View {
                 } header: {
                     Text("Wann")
                 } footer: {
-                    Text("Für spätere Abfahrten nutzt Apple Karten die Verkehrsprognose und die App die Wetterprognose (bis ca. 14 Tage, danach Schätzwerte).")
+                    Text("Für spätere Abfahrten nutzt der Routing-Anbieter seine Verkehrsprognose und die App die Wetterprognose (bis ca. 14 Tage, danach Schätzwerte).")
                 }
 
                 Section("Akku bei Abfahrt") {
@@ -47,13 +47,9 @@ struct PlannerView: View {
                         Text(Format.soc(model.startSoC)).monospacedDigit().frame(width: 56, alignment: .trailing)
                     }
                     LabeledContent("Fahrzeug", value: model.settings.vehicle.name)
-                    if model.settings.providers.contains(where: \.isEnabled) {
-                        LabeledContent("Ladekarten",
-                                       value: model.settings.providers.filter(\.isEnabled).map(\.name).joined(separator: ", "))
-                    } else {
-                        LabeledContent("Ladekarten", value: "Alle Betreiber")
-                    }
                 }
+
+                ProviderSelection(settings: model.settings)
 
                 Section {
                     Button {
@@ -177,5 +173,70 @@ struct TimelineRow: View {
                 Text(detail).font(.subheadline).foregroundStyle(.secondary)
             }
         }
+    }
+}
+
+/// Auswahl direkt im Planer: Routing-Anbieter und Ladekarten für diese Planung.
+struct ProviderSelection: View {
+    @ObservedObject var settings: SettingsStore
+
+    private func hasKey(_ kind: RoutingProviderKind) -> Bool {
+        switch kind {
+        case .tomtom: return !settings.tomtomAPIKey.isEmpty
+        case .google: return !settings.googleAPIKey.isEmpty
+        case .apple: return true
+        }
+    }
+
+    var body: some View {
+        Section {
+            Picker("Routing", selection: $settings.routingProvider) {
+                ForEach(RoutingProviderKind.allCases) { kind in
+                    Text(kind == .google ? "Google" : kind.title).tag(kind)
+                }
+            }
+            .pickerStyle(.segmented)
+            if !hasKey(settings.routingProvider) {
+                Label("Kein Key für \(settings.routingProvider.title) – es wird Apple Karten verwendet. Key unter Einstellungen eintragen.",
+                      systemImage: "key")
+                    .font(.footnote).foregroundStyle(.orange)
+            }
+        } header: {
+            Text("Routing-Anbieter")
+        }
+
+        Section {
+            if settings.providers.isEmpty {
+                Text("Keine Ladekarten angelegt – alle Betreiber werden genutzt. Karten anlegen unter Filter.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            ForEach($settings.providers) { $p in
+                Toggle(isOn: $p.isEnabled) {
+                    VStack(alignment: .leading) {
+                        Text(p.name)
+                        Text("\(p.operatorIDs.count) Betreiber").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if !settings.providers.isEmpty {
+                HStack {
+                    Button("Alle an") { setAll(true) }
+                    Spacer()
+                    Button("Alle aus") { setAll(false) }
+                }
+                .buttonStyle(.borderless)
+                .font(.subheadline)
+            }
+        } header: {
+            Text("Ladekarten für diese Fahrt")
+        } footer: {
+            Text(settings.providers.contains(where: \.isEnabled)
+                 ? "Geplant wird nur mit Betreibern der aktiven Karten."
+                 : "Keine Karte aktiv: alle Betreiber werden genutzt.")
+        }
+    }
+
+    private func setAll(_ on: Bool) {
+        for i in settings.providers.indices { settings.providers[i].isEnabled = on }
     }
 }

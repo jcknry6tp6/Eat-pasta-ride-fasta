@@ -57,7 +57,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         guard let t = mapTemplate else { return }
         let trips = CPBarButton(title: "Fahrten") { [weak self] _ in self?.showTrips() }
         let chargers = CPBarButton(title: "Laden") { [weak self] _ in self?.showNearbyChargers() }
-        t.leadingNavigationBarButtons = [trips]
+        let routing = CPBarButton(title: "Routing") { [weak self] _ in self?.showRoutingChoice() }
+        t.leadingNavigationBarButtons = [trips, routing]
         t.trailingNavigationBarButtons = [chargers]
 
         let recenter = CPMapButton { [weak self] _ in self?.mapVC?.recenter() }
@@ -104,6 +105,48 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             ? [CPListItem(text: "Keine geplanten Fahrten", detailText: "Fahrten auf dem iPhone planen und speichern")]
             : items)
         interfaceController?.pushTemplate(CPListTemplate(title: "Fahrten", sections: [section]), animated: true, completion: nil)
+    }
+
+    /// Routing-Anbieter und Ladekarten im Auto umschalten.
+    private func showRoutingChoice() {
+        let settings = model.settings
+        let routingItems: [CPListItem] = RoutingProviderKind.allCases.map { kind in
+            let active = settings.routingProvider == kind
+            let hasKey: Bool
+            switch kind {
+            case .tomtom: hasKey = !settings.tomtomAPIKey.isEmpty
+            case .google: hasKey = !settings.googleAPIKey.isEmpty
+            case .apple: hasKey = true
+            }
+            let item = CPListItem(text: kind.title, detailText: hasKey ? nil : "Kein Key – Apple wird verwendet",
+                                  image: nil, accessoryImage: active ? UIImage(systemName: "checkmark") : nil,
+                                  accessoryType: .none)
+            item.handler = { [weak self] _, done in
+                settings.routingProvider = kind
+                done()
+                self?.interfaceController?.popTemplate(animated: true, completion: nil)
+            }
+            return item
+        }
+        let cardItems: [CPListItem] = settings.providers.map { p in
+            let item = CPListItem(text: p.name, detailText: p.isEnabled ? "Aktiv" : "Aus",
+                                  image: nil, accessoryImage: p.isEnabled ? UIImage(systemName: "checkmark") : nil,
+                                  accessoryType: .none)
+            item.handler = { [weak self] _, done in
+                if let i = settings.providers.firstIndex(where: { $0.id == p.id }) {
+                    settings.providers[i].isEnabled.toggle()
+                }
+                self?.model.applyFilterToCache(in: nil)
+                done()
+                self?.interfaceController?.popTemplate(animated: true, completion: nil)
+            }
+            return item
+        }
+        var sections = [CPListSection(items: routingItems, header: "Routing-Anbieter", sectionIndexTitle: nil)]
+        if !cardItems.isEmpty {
+            sections.append(CPListSection(items: cardItems, header: "Ladekarten", sectionIndexTitle: nil))
+        }
+        interfaceController?.pushTemplate(CPListTemplate(title: "Anbieter", sections: sections), animated: true, completion: nil)
     }
 
     private func showNearbyChargers() {

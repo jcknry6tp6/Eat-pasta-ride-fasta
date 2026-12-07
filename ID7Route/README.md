@@ -9,7 +9,8 @@ Turn-by-Turn mit Sprachansagen – auch für Fahrten in der Zukunft.
 | Bereich | Umsetzung |
 |---|---|
 | Karte | Vollbild-Karte (Apple Karten) mit Verkehr, schwebender Suche, 3D-Kamera beim Navigieren |
-| Routing | Wählbar: **TomTom** (Standard), **Google Routes API** oder Apple Karten; automatischer Rückfall auf Apple bei Fehlern |
+| Routing | Wählbar: **TomTom** (Standard), **Google Routes API** oder Apple Karten – direkt im Planer, in den Einstellungen und in CarPlay („Routing“); automatischer Rückfall auf Apple bei Fehlern |
+| Ladekarten je Fahrt | Im Planer und in CarPlay einzeln an/aus schaltbar |
 | Ladesäulen | Open Charge Map, europaweit; Marker nach Leistung (grün ≥ 150 kW, orange ≥ 50 kW), Cluster |
 | Filter | „Ladekarten“ = Gruppen von Betreibern, die du selbst zusammenstellst; Mindestleistung, nur CCS, defekte ausblenden |
 | Planung | Zeitoptimal: Fahrzeit + Umweg + Ladezeit (Ladekurve × Säulenleistung) + Pause pro Stopp |

@@ -104,11 +104,11 @@ enum MapStyling {
         // Overlays
         let legs = planned?.legs ?? []
         let current = mapView.overlays.compactMap { $0 as? LegPolyline }
-        let signature = legs.map { "\($0.distance)" }.joined(separator: "|")
+        let signature = legs.map { "\($0.provider):\($0.distanceMeters):\($0.points.count)" }.joined(separator: "|")
         if current.first?.signature != signature || current.first?.activeLeg != legIndex {
             mapView.removeOverlays(current)
             for (i, leg) in legs.enumerated() {
-                let coords = leg.polyline.coordinates
+                let coords = leg.points.map(\.clCoordinate)
                 let line = LegPolyline(coordinates: coords, count: coords.count)
                 line.legIndex = i
                 line.signature = signature
@@ -172,7 +172,7 @@ struct MapView: UIViewRepresentable {
         if let p = model.planned, !nav.isActive, context.coordinator.shownPlanArrival != p.plan.arrival {
             context.coordinator.shownPlanArrival = p.plan.arrival
             var rect = MKMapRect.null
-            for leg in p.legs { rect = rect.union(leg.polyline.boundingMapRect) }
+            for leg in p.legs { rect = rect.union(leg.mkPolyline.boundingMapRect) }
             if !rect.isNull {
                 map.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 120, left: 40, bottom: 320, right: 40), animated: true)
             }

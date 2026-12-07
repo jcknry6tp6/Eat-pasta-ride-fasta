@@ -15,6 +15,9 @@ final class SettingsStore: ObservableObject {
     @Published var operators: [ChargingOperator] { didSet { save(operators, "operators") } }
     @Published var ocmAPIKey: String { didSet { Keychain.set(ocmAPIKey, for: "ocmAPIKey") } }
     @Published var voiceGuidance: Bool { didSet { defaults.set(voiceGuidance, forKey: "voice") } }
+    @Published var routingProvider: RoutingProviderKind { didSet { defaults.set(routingProvider.rawValue, forKey: "router") } }
+    @Published var tomtomAPIKey: String { didSet { Keychain.set(tomtomAPIKey, for: "tomtomAPIKey") } }
+    @Published var googleAPIKey: String { didSet { Keychain.set(googleAPIKey, for: "googleAPIKey") } }
 
     private let defaults = UserDefaults.standard
 
@@ -28,6 +31,18 @@ final class SettingsStore: ObservableObject {
         operators = Self.load("operators") ?? []
         ocmAPIKey = Keychain.get("ocmAPIKey") ?? ""
         voiceGuidance = UserDefaults.standard.object(forKey: "voice") as? Bool ?? true
+        routingProvider = UserDefaults.standard.string(forKey: "router").flatMap(RoutingProviderKind.init(rawValue:)) ?? .tomtom
+        tomtomAPIKey = Keychain.get("tomtomAPIKey") ?? ""
+        googleAPIKey = Keychain.get("googleAPIKey") ?? ""
+    }
+
+    /// Gewählter Routing-Anbieter. Ohne Key: Apple Karten.
+    var router: RoutingProvider {
+        switch routingProvider {
+        case .tomtom where !tomtomAPIKey.isEmpty: return TomTomRoutingProvider(apiKey: tomtomAPIKey)
+        case .google where !googleAPIKey.isEmpty: return GoogleRoutesProvider(apiKey: googleAPIKey)
+        default: return AppleRoutingProvider()
+        }
     }
 
     /// Aktiver Filter: Basisfilter + Betreiber aus den aktivierten Ladekarten.

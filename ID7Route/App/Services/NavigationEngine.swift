@@ -5,7 +5,7 @@ import Combine
 import EVRouteCore
 
 /// Turn-by-Turn-Navigation über die Teilstrecken eines Plans.
-/// Nutzt die Abbiegeanweisungen von Apple Karten (`MKRoute.Step`), verfolgt den Standort auf der Route,
+/// Nutzt die Manöver des gewählten Routing-Anbieters (TomTom, Google, Apple), verfolgt den Standort auf der Route,
 /// sagt Manöver an und berechnet bei Abweichung neu.
 @MainActor
 final class NavigationEngine: ObservableObject {
@@ -34,8 +34,8 @@ final class NavigationEngine: ObservableObject {
     // Geometrie der aktuellen Teilstrecke
     private var points: [MKMapPoint] = []
     private var cumulative: [Double] = []
-    private var stepEnds: [Double] = []
-    private var steps: [MKRoute.Step] = []
+    /// Manöver mit Position auf der Polylinie (auf deren Länge skaliert)
+    private var maneuvers: [(at: Double, m: RouteManeuver)] = []
     private var lastIndex = 0
     private var offRouteCount = 0
     private var announced: Set<String> = []
@@ -84,22 +84,14 @@ final class NavigationEngine: ObservableObject {
     private func loadLeg() {
         guard let r = route, legIndex < r.legs.count else { return }
         let leg = r.legs[legIndex]
-        let count = leg.polyline.pointCount
-        let raw = leg.polyline.points()
-        points = (0..<count).map { raw[$0] }
+        points = leg.points.map { MKMapPoint($0.clCoordinate) }
         cumulative = [0]
         for i in 1..<max(1, points.count) {
             cumulative.append(cumulative[i - 1] + points[i - 1].distance(to: points[i]))
         }
-        steps = leg.steps.filter { $0.distance > 0 || !$0.instructions.isEmpty }
-        // Schritt-Enden auf die Polylinien-Länge skalieren
-        let stepTotal = steps.reduce(0) { $0 + $1.distance }
-        let scale = stepTotal > 0 ? (cumulative.last ?? 0) / stepTotal : 1
-        var acc = 0.0
-        stepEnds = steps.map { step -> Double in
-            acc += step.distance * scale
-            return acc
-        }
+        // Anbieter-Offsets auf die Polylinien-Länge skalieren (kleine Abweichungen zwischen Summe und Geometrie)
+        let scale = leg.distanceMeters > 0 ? (cumulative.last ?? 0) / leg.distanceMeters : 1
+        maneuvers = leg.maneuvers.map { (at: $0.offsetMeters * scale, m: $0) }
         lastIndex = 0
         offRouteCount = 0
         announced = []
@@ -145,32 +137,29 @@ final class NavigationEngine: ObservableObject {
             offRouteCount = 0
         }
 
-        // Aktueller Schritt
-        let stepIdx = stepEnds.firstIndex { $0 > along + 5 } ?? max(0, steps.count - 1)
-        // Anweisung eines Schritts beschreibt das Manöver am Anfang des Schritts → als „nächstes Manöver“
-        // gilt der Schritt nach dem aktuellen.
-        let upcoming = min(stepIdx + 1, steps.count - 1)
-        if steps.indices.contains(upcoming) {
-            let dist = max(0, stepEnds[stepIdx] - along)
-            let text = steps[upcoming].instructions.isEmpty ? "Ziel erreicht" : steps[upcoming].instructions
-            current = Maneuver(instruction: text, symbol: Self.symbol(for: text), distance: dist)
-            if steps.indices.contains(upcoming + 1) {
-                let t = steps[upcoming + 1].instructions
-                next = Maneuver(instruction: t, symbol: Self.symbol(for: t), distance: stepEnds[upcoming] - stepEnds[stepIdx])
+        // Nächstes Manöver = erstes, das noch vor uns liegt
+        if let idx = maneuvers.firstIndex(where: { $0.at > along + 5 }) {
+            let (at, m) = maneuvers[idx]
+            let dist = at - along
+            let text = m.instruction.isEmpty ? "Weiter der Straße folgen" : m.instruction
+            current = Maneuver(instruction: text, symbol: m.kind.symbol, distance: dist)
+            if maneuvers.indices.contains(idx + 1) {
+                let n = maneuvers[idx + 1]
+                next = Maneuver(instruction: n.m.instruction, symbol: n.m.kind.symbol, distance: n.at - at)
             } else {
                 next = nil
             }
-            announce(step: upcoming, distance: dist, text: text)
+            announce(step: idx, distance: dist, text: text)
         }
 
         // Restzeit: Restzeit dieser Teilstrecke (anteilig) + Plan für die folgenden Teilstrecken
         let leg = r.legs[legIndex]
         let fraction = legLength > 0 ? remainingLeg / legLength : 0
-        var time = leg.expectedTravelTime * fraction
+        var time = leg.durationSeconds * fraction
         var dist = remainingLeg
         for k in (legIndex + 1)..<max(legIndex + 1, r.legs.count) {
-            time += r.legs[k].expectedTravelTime
-            dist += r.legs[k].distance
+            time += r.legs[k].durationSeconds
+            dist += r.legs[k].distanceMeters
         }
         for s in r.plan.stops.dropFirst(legIndex) { time += s.departure.timeIntervalSince(s.arrival) }
         remainingTime = time
@@ -196,7 +185,9 @@ final class NavigationEngine: ObservableObject {
         let target = r.legDestinations[legIndex].coordinate
         Task {
             defer { self.isRerouting = false; self.offRouteCount = 0 }
-            guard let newLeg = try? await TripPlanningService.route(from: GeoPoint(location.coordinate), to: target, departure: nil),
+            var notes: [String] = []
+            guard let newLeg = try? await AppModel.shared.planning.route(from: GeoPoint(location.coordinate), to: target,
+                                                                         departure: nil, notes: &notes),
                   var updated = self.route else { return }
             updated.legs[self.legIndex] = newLeg
             self.route = updated
@@ -233,19 +224,5 @@ final class NavigationEngine: ObservableObject {
         let u = AVSpeechUtterance(string: text)
         u.voice = AVSpeechSynthesisVoice(language: "de-DE")
         speech.speak(u)
-    }
-
-    /// Symbol aus dem Anweisungstext ableiten. Apple Karten liefert keinen Manövertyp, daher Heuristik.
-    static func symbol(for instruction: String) -> String {
-        let s = instruction.lowercased()
-        if s.contains("kreisverkehr") || s.contains("roundabout") { return "arrow.triangle.turn.up.right.circle" }
-        if s.contains("ausfahrt") || s.contains("exit") { return "arrow.up.right" }
-        if s.contains("wenden") || s.contains("u-turn") { return "arrow.uturn.left" }
-        if s.contains("halb links") || s.contains("slight left") { return "arrow.up.left" }
-        if s.contains("halb rechts") || s.contains("slight right") { return "arrow.up.right" }
-        if s.contains("links") || s.contains("left") { return "arrow.turn.up.left" }
-        if s.contains("rechts") || s.contains("right") { return "arrow.turn.up.right" }
-        if s.contains("ziel") || s.contains("destination") || s.contains("ankunft") { return "flag.checkered" }
-        return "arrow.up"
     }
 }

@@ -123,6 +123,11 @@ struct PlanDetailSections: View {
             LabeledContent("Fahren", value: Format.duration(p.driveDuration))
             LabeledContent("Laden (inkl. Stopps)", value: Format.duration(p.chargeDuration))
             LabeledContent("Strecke", value: Format.distance(p.distanceMeters))
+            LabeledContent("Routing", value: planned.routingProvider)
+            let delay = planned.legs.compactMap(\.trafficDelaySeconds).reduce(0, +)
+            if delay >= 60 {
+                LabeledContent("davon Verkehr", value: "+" + Format.duration(delay))
+            }
             LabeledContent("Ø Verbrauch (Schätzung)", value: String(format: "%.1f kWh/100 km", p.avgConsumptionKWhPer100))
             LabeledContent("Temperatur", value: String(format: "%.0f °C (%@)", p.temperatureC, planned.temperatureSource.rawValue))
             LabeledContent("Akku am Ziel", value: Format.soc(p.arrivalSoC))

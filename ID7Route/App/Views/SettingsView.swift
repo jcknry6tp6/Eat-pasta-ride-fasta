@@ -23,6 +23,32 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Picker("Anbieter", selection: $settings.routingProvider) {
+                        ForEach(RoutingProviderKind.allCases) { Text($0.title).tag($0) }
+                    }
+                    switch settings.routingProvider {
+                    case .tomtom:
+                        SecureField("TomTom API-Key", text: $settings.tomtomAPIKey)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Link("Key holen (developer.tomtom.com)", destination: URL(string: "https://developer.tomtom.com")!)
+                    case .google:
+                        SecureField("Google API-Key (Routes API)", text: $settings.googleAPIKey)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Link("Key holen (Google Cloud Console)", destination: URL(string: "https://console.cloud.google.com/google/maps-apis")!)
+                        Label("Google-Bedingungen für den EWR schränken die Anzeige von Routenschritten zusammen mit einer Karte ein. Vor Nutzung prüfen.",
+                              systemImage: "exclamationmark.triangle")
+                            .font(.footnote).foregroundStyle(.orange)
+                    case .apple:
+                        EmptyView()
+                    }
+                    LabeledContent("Aktiv", value: settings.router.name)
+                } header: {
+                    Text("Routing & Verkehr")
+                } footer: {
+                    Text("Fällt der gewählte Anbieter aus (Netz, Kontingent, Key), rechnet die App automatisch mit Apple Karten und zeigt einen Hinweis.")
+                }
+
+                Section {
                     Picker("Modell", selection: Binding(
                         get: { settings.vehicle.id },
                         set: { id in if let v = VehicleProfile.presets.first(where: { $0.id == id }) { settings.vehicle = v } }

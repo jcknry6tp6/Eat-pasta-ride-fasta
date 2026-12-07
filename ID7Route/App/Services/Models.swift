@@ -38,7 +38,9 @@ struct PlannedRoute {
     var destination: Place
     var plan: TripPlan
     /// Teilstrecken: Start → Stopp 1 → … → Ziel
-    var legs: [MKRoute]
+    var legs: [RouteLeg]
+    /// Tatsächlich genutzter Routing-Anbieter (bei Fehlern ggf. Apple als Rückfall)
+    var routingProvider: String
     var temperatureSource: TemperatureSource
     var warnings: [String]
     var candidateCount: Int
@@ -52,6 +54,13 @@ struct PlannedRoute {
 extension GeoPoint {
     var clCoordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }
     init(_ c: CLLocationCoordinate2D) { self.init(latitude: c.latitude, longitude: c.longitude) }
+}
+
+extension RouteLeg {
+    var mkPolyline: MKPolyline {
+        let coords = points.map(\.clCoordinate)
+        return MKPolyline(coordinates: coords, count: coords.count)
+    }
 }
 
 extension MKPolyline {
